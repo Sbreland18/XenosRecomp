@@ -1,6 +1,7 @@
 #include "shader.h"
 #include "shader_recompiler.h"
 #include "dxc_compiler.h"
+#include "legacy_container.h"
 
 static std::unique_ptr<uint8_t[]> readAllBytes(const char* filePath, size_t& fileSize)
 {
@@ -70,6 +71,7 @@ int main(int argc, char** argv)
     if (std::filesystem::is_directory(input))
     {
         std::vector<std::unique_ptr<uint8_t[]>> files;
+        std::vector<std::vector<uint8_t>> convertedContainers; // older containers rewritten into the newer layout
         std::map<XXH64_hash_t, RecompiledShader> shaders;
 
         for (auto& file : std::filesystem::recursive_directory_iterator(input))
@@ -102,6 +104,27 @@ int main(int argc, char** argv)
                     }
 
                     i += dataSize;
+                }
+                else if (size_t legacySize = 0; isLegacyShaderContainer(fileData.get() + i, fileSize - i, legacySize))
+                {
+                    std::vector<uint8_t> converted;
+                    std::string error;
+                    if (convertLegacyShaderContainer(fileData.get() + i, fileSize - i, converted, error))
+                    {
+                        XXH64_hash_t hash = XXH3_64bits(converted.data(), converted.size());
+                        auto shader = shaders.try_emplace(hash);
+                        if (shader.second)
+                        {
+                            convertedContainers.emplace_back(std::move(converted));
+                            shader.first->second.data = convertedContainers.back().data();
+                        }
+                        i += legacySize;
+                    }
+                    else
+                    {
+                        fmt::println("{}: older shader container at 0x{:X} not converted: {}", file.path().string(), i, error);
+                        i += sizeof(uint32_t);
+                    }
                 }
                 else
                 {
@@ -211,7 +234,19 @@ int main(int argc, char** argv)
     {
         ShaderRecompiler recompiler;
         size_t fileSize;
-        recompiler.recompile(readAllBytes(input, fileSize).get(), include);
+        auto fileData = readAllBytes(input, fileSize);
+        std::vector<uint8_t> converted;
+        size_t legacySize = 0;
+        if (isLegacyShaderContainer(fileData.get(), fileSize, legacySize))
+        {
+            std::string error;
+            if (!convertLegacyShaderContainer(fileData.get(), fileSize, converted, error))
+            {
+                fmt::println("{}: older shader container not converted: {}", input, error);
+                return 1;
+            }
+        }
+        recompiler.recompile(converted.empty() ? fileData.get() : converted.data(), include);
         writeAllBytes(output, recompiler.out.data(), recompiler.out.size());
     }
 

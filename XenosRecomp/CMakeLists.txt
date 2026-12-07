@@ -10,6 +10,8 @@ add_executable(XenosRecomp
     constant_table.h
     dxc_compiler.cpp
     dxc_compiler.h
+    legacy_container.cpp
+    legacy_container.h
     main.cpp
     pch.h
     shader.h
