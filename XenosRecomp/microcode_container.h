@@ -23,7 +23,9 @@ struct MicrocodeVertexFetch
     uint32_t offset = 0;        // in dwords, from the start of the element
     uint32_t stride = 0;        // in dwords
     uint32_t format = 0;        // Xenos vertex format (k_32_32_FLOAT = 37, ...)
-    bool isSigned = false;      // signedRfModeAll
+    bool isSigned = false;      // formatCompAll: signed components
+    bool signedRfNoZero = false; // signedRfModeAll: signed normalisation without the -1 clamp
+    int32_t expAdjust = 0;      // result scaled by 2^expAdjust
     bool isInteger = false;     // numFormatAll: unnormalised integer
     bool isMini = false;        // mini fetch: constant and stride from the preceding full fetch
 };

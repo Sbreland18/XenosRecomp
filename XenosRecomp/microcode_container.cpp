@@ -140,7 +140,9 @@ bool findMicrocodeVertexFetches(const uint32_t* microcode, uint32_t dwords, std:
             f.isMini = vertexFetch.isMiniFetch != 0;
             f.offset = uint32_t(vertexFetch.offset);
             f.format = vertexFetch.format;
-            f.isSigned = vertexFetch.signedRfModeAll != 0;
+            f.isSigned = vertexFetch.formatCompAll != 0;
+            f.signedRfNoZero = vertexFetch.signedRfModeAll != 0;
+            f.expAdjust = vertexFetch.expAdjust;
             f.isInteger = vertexFetch.numFormatAll != 0;
             if (f.isMini)
             {
