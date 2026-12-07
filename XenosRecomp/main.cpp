@@ -2,6 +2,7 @@
 #include "shader_recompiler.h"
 #include "dxc_compiler.h"
 #include "legacy_container.h"
+#include "microcode_container.h"
 
 static std::unique_ptr<uint8_t[]> readAllBytes(const char* filePath, size_t& fileSize)
 {
@@ -237,7 +238,21 @@ int main(int argc, char** argv)
         auto fileData = readAllBytes(input, fileSize);
         std::vector<uint8_t> converted;
         size_t legacySize = 0;
-        if (isLegacyShaderContainer(fileData.get(), fileSize, legacySize))
+        const std::string extension = std::filesystem::path(input).extension().string();
+        if (extension == ".xvu" || extension == ".xpu")
+        {
+            // Bare microcode (big-endian dwords): .xvu vertex, .xpu pixel shader with 16 interpolators.
+            std::vector<uint32_t> microcode(fileSize / 4);
+            for (size_t i = 0; i < microcode.size(); i++)
+                microcode[i] = byteSwap(reinterpret_cast<const uint32_t*>(fileData.get())[i]);
+            if (!buildMicrocodeShaderContainer(microcode.data(), uint32_t(microcode.size()), extension == ".xpu", 16, 0xFF, converted))
+            {
+                fmt::println("{}: microcode not converted", input);
+                return 1;
+            }
+            recompiler.pixelShaderConstantCount = 256;
+        }
+        else if (isLegacyShaderContainer(fileData.get(), fileSize, legacySize))
         {
             std::string error;
             if (!convertLegacyShaderContainer(fileData.get(), fileSize, converted, error))

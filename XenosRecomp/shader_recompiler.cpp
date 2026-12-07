@@ -1152,7 +1152,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
             if (constantInfo->registerCount > 1)
             {
-                uint32_t tailCount = (isPixelShader ? 224 : 256) - constantInfo->registerIndex;
+                uint32_t tailCount = (isPixelShader ? pixelShaderConstantCount : 256) - constantInfo->registerIndex;
 
                 println("#define {}(INDEX) select((INDEX) < {}, vk::RawBufferLoad<float4>(g_PushConstants.{}ShaderConstants + ({} + min(INDEX, {})) * 16, 0x10), 0.0)",
                     constantName, tailCount, shaderName, constantInfo->registerIndex.get(), tailCount - 1);
@@ -1210,7 +1210,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
             if (constantInfo->registerCount > 1)
             {
-                uint32_t tailCount = (isPixelShader ? 224 : 256) - constantInfo->registerIndex;
+                uint32_t tailCount = (isPixelShader ? pixelShaderConstantCount : 256) - constantInfo->registerIndex;
                 println("#define {0}(INDEX) select((INDEX) < {1}, {0}[min(INDEX, {2})], 0.0)", constantName, tailCount, tailCount - 1);
             }
         }
@@ -1832,7 +1832,13 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                     if (!hasMtxProjection)
                 #endif
                     {
+                        // A host can replace the half pixel offset with its own position
+                        // transform by defining XENOS_VS_EPILOGUE in the common header.
+                        out += "#ifdef XENOS_VS_EPILOGUE\n";
+                        out += "\tXENOS_VS_EPILOGUE(oPos);\n";
+                        out += "#else\n";
                         out += "\toPos.xy += g_HalfPixelOffset * oPos.w;\n";
+                        out += "#endif\n";
                     }
                 }
 

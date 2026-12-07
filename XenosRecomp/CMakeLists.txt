@@ -13,6 +13,8 @@ add_executable(XenosRecomp
     legacy_container.cpp
     legacy_container.h
     main.cpp
+    microcode_container.cpp
+    microcode_container.h
     pch.h
     shader.h
     shader_code.h

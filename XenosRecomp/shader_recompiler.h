@@ -33,6 +33,7 @@ struct ShaderRecompiler : StringBuffer
     std::unordered_map<uint32_t, const char*> samplers;
     std::unordered_map<uint32_t, uint32_t> ifEndLabels;
     uint32_t specConstantsMask = 0;
+    uint32_t pixelShaderConstantCount = 224; // float4 registers a pixel shader can address
 
 #ifdef UNLEASHED_RECOMP
     bool hasMtxProjection = false;
