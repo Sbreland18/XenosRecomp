@@ -59,6 +59,18 @@ uint2 getTexture2DDimensions(Texture2D<float4> texture)
     return dimensions;
 }
 
+// Texel coordinates (tex_coord_denorm) to normalised ones.
+float2 xenosDenormalize2D(uint resourceDescriptorIndex, float2 texCoord)
+{
+    return texCoord / float2(getTexture2DDimensions(g_Texture2DDescriptorHeap[resourceDescriptorIndex]));
+}
+
+float3 xenosDenormalize3D(uint resourceDescriptorIndex, float3 texCoord)
+{
+    uint3 dimensions;
+    g_Texture3DDescriptorHeap[resourceDescriptorIndex].GetDimensions(dimensions.x, dimensions.y, dimensions.z);
+    return texCoord / float3(dimensions);
+}
 float4 tfetch2D(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float2 texCoord, float2 offset)
 {
     Texture2D<float4> texture = g_Texture2DDescriptorHeap[resourceDescriptorIndex];

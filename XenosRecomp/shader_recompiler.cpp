@@ -332,7 +332,15 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
 #endif
 
     print("({0}_Texture{1}DescriptorIndex, {0}_SamplerDescriptorIndex, ", constNamePtr, dimension);
+    // tex_coord_denorm: the coordinates are in texels (e.g. a full-screen pass that computes
+    // them from the screen size); the HLSL samplers take normalised ones.
+    const bool denormalized = instr.texCoordDenorm &&
+                              (instr.dimension == TextureDimension::Texture2D || instr.dimension == TextureDimension::Texture3D);
+    if (denormalized)
+        print("xenosDenormalize{0}({1}_Texture{0}DescriptorIndex, ", dimension, constNamePtr);
     printSrcRegister(componentCount);
+    if (denormalized)
+        out += ")";
 
     switch (instr.dimension)
     {
