@@ -2,6 +2,7 @@
 
 #include "shader_code.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 
@@ -155,6 +156,36 @@ bool findMicrocodeVertexFetches(const uint32_t* microcode, uint32_t dwords, std:
             fetches.push_back(f);
         });
     return walked && !tooMany;
+}
+
+bool findMicrocodeTextureFetches(const uint32_t* microcode, uint32_t dwords, std::vector<uint32_t>& fetchConstants)
+{
+    fetchConstants.clear();
+    const bool walked = forEachExecSlot(microcode, dwords, [&](uint32_t, const uint32_t* code, bool isFetch)
+        {
+            if (!isFetch)
+                return;
+            union
+            {
+                TextureFetchInstruction textureFetch;
+                struct
+                {
+                    uint32_t code0;
+                    uint32_t code1;
+                    uint32_t code2;
+                };
+            };
+            code0 = code[0];
+            code1 = code[1];
+            code2 = code[2];
+            if (textureFetch.opcode != FetchOpcode::TextureFetch && textureFetch.opcode != FetchOpcode::GetTextureWeights)
+                return;
+            const uint32_t index = textureFetch.constIndex;
+            if (std::find(fetchConstants.begin(), fetchConstants.end(), index) == fetchConstants.end())
+                fetchConstants.push_back(index);
+        });
+    std::sort(fetchConstants.begin(), fetchConstants.end());
+    return walked;
 }
 
 bool buildMicrocodeShaderContainer(const uint32_t* microcode, uint32_t dwords, bool isPixelShader,

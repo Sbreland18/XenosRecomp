@@ -32,6 +32,11 @@ struct MicrocodeVertexFetch
 // byte order. Returns false if the control flow could not be walked or there are more than 16.
 bool findMicrocodeVertexFetches(const uint32_t* microcode, uint32_t dwords, std::vector<MicrocodeVertexFetch>& fetches);
 
+// Texture fetch constants (0-31) that the shader's texture fetch instructions read, sorted and
+// without duplicates. microcode is in host byte order. Returns false if the control flow
+// could not be walked.
+bool findMicrocodeTextureFetches(const uint32_t* microcode, uint32_t dwords, std::vector<uint32_t>& fetchConstants);
+
 // Builds a 0x102A11xx container around the microcode (host byte order). interpolatorCount is
 // used for pixel shaders (0-16); svPosRegister is the pixel shader register that receives the
 // pixel position, or 0xFF for none.
