@@ -30,6 +30,9 @@ struct ShaderRecompiler : StringBuffer
     std::unordered_map<uint32_t, std::string> interpolators;
     std::unordered_map<uint32_t, const ConstantInfo*> float4Constants;
     std::unordered_map<uint32_t, const char*> boolConstants;
+    // Loop constants the shader defines itself (int4 i{N}); others are read at run time.
+    bool definedLoopConstants[32]{};
+    std::string loopCount(uint32_t loopId) const;
     std::unordered_map<uint32_t, const char*> samplers;
     std::unordered_map<uint32_t, uint32_t> ifEndLabels;
     uint32_t specConstantsMask = 0;

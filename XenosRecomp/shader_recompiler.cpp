@@ -130,6 +130,16 @@ static FetchDestinationSwizzle getDestSwizzle(uint32_t dstSwizzle, uint32_t inde
     return FetchDestinationSwizzle((dstSwizzle >> (index * 3)) & 0x7);
 }
 
+// A loop's iteration count: the shader's own int4 i{N} when it defines one, else the loop
+// constant the title set at run time (SHADER_CONSTANT_LOOP_N, count in bits 0-7), which the
+// shader common header provides as xenosLoopCount(N).
+std::string ShaderRecompiler::loopCount(uint32_t loopId) const
+{
+    if (loopId < std::size(definedLoopConstants) && definedLoopConstants[loopId])
+        return fmt::format("i{}.x", loopId);
+    return fmt::format("xenosLoopCount({})", loopId);
+}
+
 void ShaderRecompiler::printDstSwizzle(uint32_t dstSwizzle, bool operand)
 {
     for (size_t i = 0; i < 4; i++)
@@ -1416,8 +1426,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
                 value = definition->values[i].get();
 
-                println("\tint4 i{} = int4({}, {}, {}, {});",
-                    (definition->registerIndex - 8992) / 4 + i, x, y, z, w);
+                const uint32_t index = (definition->registerIndex - 8992) / 4 + i;
+                if (index < std::size(definedLoopConstants))
+                    definedLoopConstants[index] = true;
+                println("\tint4 i{} = int4({}, {}, {}, {});", index, x, y, z, w);
             }
             definitions += 2;
             definitions += definition->count;
@@ -1656,7 +1668,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 #ifdef UNLEASHED_RECOMP
                     print("[unroll] ");
                 #endif
-                    println("for (aL = 0; aL < i{}.x; aL++)", uint32_t(cfInstr.loopStart.loopId));
+                    println("for (aL = 0; aL < {}; aL++)", loopCount(cfInstr.loopStart.loopId));
                     indent();
                     out += "{\n";
                     ++indentation;
@@ -1677,7 +1689,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 else
                 {
                     out += "\t\t\t++aL;\n";
-                    println("\t\t\tif (aL < i{}.x)", uint32_t(cfInstr.loopEnd.loopId));
+                    println("\t\t\tif (aL < {})", loopCount(cfInstr.loopEnd.loopId));
                     out += "\t\t\t{\n";
                     println("\t\t\t\tpc = {};", uint32_t(cfInstr.loopEnd.address));
                     out += "\t\t\t\tcontinue;\n";

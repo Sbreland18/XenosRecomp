@@ -1,5 +1,6 @@
 #include "microcode_container.h"
 
+#include "shader.h"
 #include "shader_code.h"
 
 #include <algorithm>
@@ -190,6 +191,42 @@ bool findMicrocodeTextureFetches(const uint32_t* microcode, uint32_t dwords, std
     return walked;
 }
 
+// The pixel outputs the microcode exports to (ALU exports to PSColor0-3 and PSDepth), as the
+// shader description's "outputs" bits. COLOR0 is always set: the translated shader declares
+// oC0 even when it only kills or writes depth, as before.
+static uint32_t findMicrocodePixelOutputs(const uint32_t* microcode, uint32_t dwords)
+{
+    uint32_t outputs = PIXEL_SHADER_OUTPUT_COLOR0;
+    forEachExecSlot(microcode, dwords, [&](uint32_t, const uint32_t* code, bool isFetch)
+        {
+            if (isFetch)
+                return;
+            union
+            {
+                AluInstruction alu;
+                uint32_t raw[3];
+            };
+            raw[0] = code[0];
+            raw[1] = code[1];
+            raw[2] = code[2];
+            if (!alu.exportData)
+                return;
+            auto add = [&](uint32_t dest, uint32_t mask)
+                {
+                    if (mask == 0)
+                        return;
+                    if (dest <= uint32_t(ExportRegister::PSColor3))
+                        outputs |= PIXEL_SHADER_OUTPUT_COLOR0 << dest;
+                    else if (dest == uint32_t(ExportRegister::PSDepth))
+                        outputs |= PIXEL_SHADER_OUTPUT_DEPTH;
+                };
+            // An export's vector and scalar results both go to the export register named by
+            // vectorDest (a depth export is usually the scalar half: vectorDest 61, scalar mask).
+            add(alu.vectorDest, alu.vectorWriteMask | alu.scalarWriteMask);
+        });
+    return outputs;
+}
+
 bool buildMicrocodeShaderContainer(const uint32_t* microcode, uint32_t dwords, bool isPixelShader,
     uint32_t interpolatorCount, uint32_t svPosRegister, std::vector<uint8_t>& out)
 {
@@ -262,7 +299,7 @@ bool buildMicrocodeShaderContainer(const uint32_t* microcode, uint32_t dwords, b
     if (isPixelShader)
     {
         put32(out, 0);                                       // field18
-        put32(out, 1);                                       // outputs: COLOR0
+        put32(out, findMicrocodePixelOutputs(microcode, dwords)); // outputs: COLOR0, and what else it exports
         for (uint32_t i = 0; i < interpolators; i++)
             put32(out, interpolator(i));
     }
