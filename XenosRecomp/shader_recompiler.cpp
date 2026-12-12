@@ -150,6 +150,20 @@ void ShaderRecompiler::printDstSwizzle(uint32_t dstSwizzle, bool operand)
     }
 }
 
+// True if any destination lane takes a fetched component (X-W); a fetch whose lanes are all
+// constant (0 / 1) or masked writes no fetched value. Titles emit such vertex fetches only to
+// set up a stream for later mini-fetches (Condemned 2: `vfetch r5.000_ = r0.x const 31`).
+static bool writesFetchedLane(uint32_t dstSwizzle)
+{
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        const auto swizzle = getDestSwizzle(dstSwizzle, i);
+        if (swizzle >= FetchDestinationSwizzle::X && swizzle <= FetchDestinationSwizzle::W)
+            return true;
+    }
+    return false;
+}
+
 void ShaderRecompiler::printDstSwizzle01(uint32_t dstRegister, uint32_t dstSwizzle)
 {
     for (size_t i = 0; i < 4; i++)
@@ -178,6 +192,19 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
         indent();
         out += "{\n";
         ++indentation;
+    }
+
+    if (!writesFetchedLane(instr.dstSwizzle))
+    {
+        // Only constant lanes (or none): no fetch expression, which would print `r5. = ....;`.
+        printDstSwizzle01(instr.dstRegister, instr.dstSwizzle);
+        if (instr.isPredicated)
+        {
+            --indentation;
+            indent();
+            out += "}\n";
+        }
+        return;
     }
 
     indent();
@@ -237,6 +264,27 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
 {
     if (instr.opcode != FetchOpcode::TextureFetch && instr.opcode != FetchOpcode::GetTextureWeights)
         return;
+
+    if (!writesFetchedLane(instr.dstSwizzle))
+    {
+        // Only constant lanes (or none): no sample, which would print `rN. = tfetch...;`.
+        if (instr.isPredicated)
+        {
+            indent();
+            println("if ({}p0)", instr.predCondition ? "" : "!");
+            indent();
+            out += "{\n";
+            ++indentation;
+        }
+        printDstSwizzle01(instr.dstRegister, instr.dstSwizzle);
+        if (instr.isPredicated)
+        {
+            --indentation;
+            indent();
+            out += "}\n";
+        }
+        return;
+    }
 
     if (instr.isPredicated)
     {
