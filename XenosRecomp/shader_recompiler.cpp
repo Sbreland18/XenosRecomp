@@ -365,7 +365,9 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
     switch (instr.dimension)
     {
     case TextureDimension::Texture1D:
-        dimension = "1D";
+        // A 1D texture is bound as a Texture2D of height 1 (as Xenia does), so it is
+        // sampled as one at v = 0.5.
+        dimension = "2D";
         componentCount = 1;
         break;
     case TextureDimension::Texture2D:
@@ -392,16 +394,24 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
     print("({0}_Texture{1}DescriptorIndex, {0}_SamplerDescriptorIndex, ", constNamePtr, dimension);
     // tex_coord_denorm: the coordinates are in texels (e.g. a full-screen pass that computes
     // them from the screen size); the HLSL samplers take normalised ones.
-    const bool denormalized = instr.texCoordDenorm &&
-                              (instr.dimension == TextureDimension::Texture2D || instr.dimension == TextureDimension::Texture3D);
+    const bool is1D = instr.dimension == TextureDimension::Texture1D;
+    const bool denormalized = instr.texCoordDenorm && (is1D || instr.dimension == TextureDimension::Texture2D ||
+                                                       instr.dimension == TextureDimension::Texture3D);
     if (denormalized)
         print("xenosDenormalize{0}({1}_Texture{0}DescriptorIndex, ", dimension, constNamePtr);
+    if (is1D)
+        out += "float2(";
     printSrcRegister(componentCount);
+    if (is1D)
+        out += denormalized ? ", 0.5 * getTexture2DDimensions(g_Texture2DDescriptorHeap[" + std::string(constNamePtr) + "_Texture2DDescriptorIndex]).y)" : ", 0.5)";
     if (denormalized)
         out += ")";
 
     switch (instr.dimension)
     {
+    case TextureDimension::Texture1D:
+        print(", float2({}, 0)", instr.offsetX * 0.5f);
+        break;
     case TextureDimension::Texture2D:
         print(", float2({}, {})", instr.offsetX * 0.5f, instr.offsetY * 0.5f);
         break;
