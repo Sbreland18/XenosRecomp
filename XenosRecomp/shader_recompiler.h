@@ -24,6 +24,8 @@ struct StringBuffer
 struct ShaderRecompiler : StringBuffer
 {
     uint32_t indentation = 0;
+    uint32_t loopDepth = 0; // loops open at the control flow instruction being translated
+    uint32_t loopIds[4] = {}; // their loop constants (simple control flow)
     bool isPixelShader = false;
     const uint8_t* constantTableData = nullptr;
     std::unordered_map<uint32_t, VertexElement> vertexElements;

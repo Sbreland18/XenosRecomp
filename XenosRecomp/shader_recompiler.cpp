@@ -1569,6 +1569,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
     out += "\tint a0 = 0;\n";
     out += "\tint aL = 0;\n";
+    // Loop nesting (up to 4 levels on Xenos): each level keeps its own iteration count and the
+    // enclosing level's aL, which the loop pushes on start and pops on end (Xenia). One shared
+    // aL let an inner loop end its outer loop's counter at the inner count: with fewer inner
+    // than outer iterations the outer loop never ended (Big Bumpin's luminance pass hung the GPU).
+    out += "\tint loopIndex0 = 0, loopIndex1 = 0, loopIndex2 = 0, loopIndex3 = 0;\n";
+    out += "\tint loopSavedAL0 = 0, loopSavedAL1 = 0, loopSavedAL2 = 0, loopSavedAL3 = 0;\n";
     out += "\tbool p0 = false;\n";
     out += "\tfloat ps = 0.0;\n";
     if (isPixelShader)
@@ -1597,6 +1603,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
     uint32_t instrAddress = 0;
     uint32_t instrSize = shader->size;
     bool simpleControlFlow = true;
+    loopDepth = 0;
 
     while (instrAddress < instrSize)
     {
@@ -1733,35 +1740,57 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 if (simpleControlFlow)
                 {
                     indent();
+                {
+                    const uint32_t depth = loopDepth < 4 ? loopDepth : 3;
+                    ++loopDepth;
+                    loopIds[depth] = cfInstr.loopStart.loopId;
+                    println("loopSavedAL{0} = aL;", depth);
+                    indent();
+                    println("aL = xenosLoopStart({});", uint32_t(cfInstr.loopStart.loopId));
+                    indent();
                 #ifdef UNLEASHED_RECOMP
                     print("[unroll] ");
                 #endif
-                    println("for (aL = 0; aL < {}; aL++)", loopCount(cfInstr.loopStart.loopId));
+                    println("for (loopIndex{0} = 0; loopIndex{0} < {1}; loopIndex{0}++)", depth, loopCount(cfInstr.loopStart.loopId));
                     indent();
                     out += "{\n";
                     ++indentation;
                 }
+                }
                 else 
                 {
-                    out += "\t\t\taL = 0;\n";
+                    const uint32_t depth = loopDepth < 4 ? loopDepth : 3;
+                    ++loopDepth;
+                    println("\t\t\tloopSavedAL{0} = aL;\n\t\t\tloopIndex{0} = 0;\n\t\t\taL = xenosLoopStart({1});", depth,
+                        uint32_t(cfInstr.loopStart.loopId));
                 }
                 break;
 
             case ControlFlowOpcode::LoopEnd:
+                if (loopDepth != 0)
+                    --loopDepth;
                 if (simpleControlFlow)
                 {
+                    const uint32_t depth = loopDepth < 4 ? loopDepth : 3;
+                    indent();
+                    println("aL += xenosLoopStep({});", uint32_t(loopIds[depth]));
                     --indentation;
                     indent();
                     out += "}\n";
+                    indent();
+                    println("aL = loopSavedAL{};", depth);
                 }
                 else
                 {
-                    out += "\t\t\t++aL;\n";
-                    println("\t\t\tif (aL < {})", loopCount(cfInstr.loopEnd.loopId));
+                    const uint32_t depth = loopDepth < 4 ? loopDepth : 3;
+                    println("\t\t\t++loopIndex{};", depth);
+                    println("\t\t\tif (loopIndex{} < {})", depth, loopCount(cfInstr.loopEnd.loopId));
                     out += "\t\t\t{\n";
+                    println("\t\t\t\taL += xenosLoopStep({});", uint32_t(cfInstr.loopEnd.loopId));
                     println("\t\t\t\tpc = {};", uint32_t(cfInstr.loopEnd.address));
                     out += "\t\t\t\tcontinue;\n";
                     out += "\t\t\t}\n";
+                    println("\t\t\taL = loopSavedAL{};", depth);
                 }
                 break;
 
