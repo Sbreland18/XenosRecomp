@@ -466,10 +466,16 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             bool select = true;
             bool negate = false;
             bool abs = false;
+            // Which relative-addressing bit applies to a constant operand: const_0_rel_abs for
+            // the first constant the instruction reads, const_1_rel_abs for the later ones
+            // (Xenia ucode.h AluInstruction::src_const_is_addressed).
+            const bool src3ConstRelative = (instr.src1Select && instr.src2Select) ? instr.const0Relative : instr.const1Relative;
+            bool constRelative = false;
 
             switch (operand)
             {
             case SCALAR_CONSTANT_0:
+                constRelative = src3ConstRelative;
                 reg = instr.src3Register;
                 swizzle = instr.src3Swizzle;
                 select = false;
@@ -489,12 +495,14 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
                 switch (operand)
                 {
                 case VECTOR_0:
+                    constRelative = instr.const0Relative;
                     reg = instr.src1Register;
                     swizzle = instr.src1Swizzle;
                     select = instr.src1Select;
                     negate = instr.src1Negate;
                     break;
                 case VECTOR_1:
+                    constRelative = instr.src1Select ? instr.const0Relative : instr.const1Relative;
                     reg = instr.src2Register;
                     swizzle = instr.src2Swizzle;
                     select = instr.src2Select;
@@ -503,6 +511,7 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
                 case VECTOR_2:
                 case SCALAR_0:
                 case SCALAR_1:
+                    constRelative = src3ConstRelative;
                     reg = instr.src3Register;
                     swizzle = instr.src3Swizzle;
                     select = instr.src3Select;
@@ -547,18 +556,18 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
                     #endif
                         {
                             regFormatted = fmt::format("{}({}{})", constantName,
-                                reg - findResult->second->registerIndex, instr.const0Relative ? (instr.constAddressRegisterRelative ? " + a0" : " + aL") : "");
+                                reg - findResult->second->registerIndex, constRelative ? (instr.constAddressRegisterRelative ? " + a0" : " + aL") : "");
                         }
                     }
                     else
                     {
-                        assert(!instr.const0Relative && !instr.const1Relative);
+                        assert(!constRelative);
                         regFormatted = constantName;
                     }
                 }
                 else
                 {
-                    assert(!instr.const0Relative && !instr.const1Relative);
+                    assert(!constRelative);
                     regFormatted = fmt::format("c{}", reg);
                 }
             }
