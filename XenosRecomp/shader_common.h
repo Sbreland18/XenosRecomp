@@ -47,6 +47,12 @@ uint g_SpecConstants();
 
 #endif
 
+// Alpha test: the argument of the clip() a pixel shader's alpha test makes (alpha below the
+// threshold fails). A host can define its own before this header for other comparisons.
+#ifndef xenosAlphaTest
+#define xenosAlphaTest(alpha) ((alpha) - g_AlphaThreshold)
+#endif
+
 Texture2D<float4> g_Texture2DDescriptorHeap[] : register(t0, space0);
 Texture3D<float4> g_Texture3DDescriptorHeap[] : register(t0, space1);
 TextureCube<float4> g_TextureCubeDescriptorHeap[] : register(t0, space2);

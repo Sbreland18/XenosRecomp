@@ -1930,7 +1930,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                     out += '{';
 
                     indent();
-                    out += "\tclip(oC0.w - g_AlphaThreshold);\n";
+                    out += "\tclip(xenosAlphaTest(oC0.w));\n";
 
                     indent();
                     out += "}";
