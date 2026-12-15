@@ -699,11 +699,19 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
 
                 break;
 
+            case ExportRegister::VSPointSizeEdgeFlagKillVertex:
+                // oPts: x point size, y edge flag, z kill vertex (point-sprite vertex shaders).
+                // Written to a local; the host draws points without a size.
+                exportRegister = "oPts";
+                break;
+
             default:
             {
+                // An export to a register that is no interpolator goes to a scratch local. The
+                // assert alone left findResult->second dereferencing end() under NDEBUG, which
+                // wrote garbage (or failed fast) in Big Bumpin's point-sprite vertex shader.
                 auto findResult = interpolators.find(instr.vectorDest);
-                assert(findResult != interpolators.end());
-                exportRegister = findResult->second;
+                exportRegister = findResult != interpolators.end() ? std::string_view(findResult->second) : std::string_view("oUnusedExport");
                 break;
             }
             }
@@ -1531,6 +1539,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
         for (auto& [usage, usageIndex] : INTERPOLATORS)
             println("\to{}{} = 0.0;", USAGE_VARIABLES[uint32_t(usage)], usageIndex);
+        out += "\tfloat4 oPts = 0.0;\n";
+        out += "\tfloat4 oUnusedExport = 0.0;\n";
 
         out += "\n";
     }
