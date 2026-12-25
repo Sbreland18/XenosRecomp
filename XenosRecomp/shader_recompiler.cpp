@@ -130,6 +130,14 @@ static FetchDestinationSwizzle getDestSwizzle(uint32_t dstSwizzle, uint32_t inde
     return FetchDestinationSwizzle((dstSwizzle >> (index * 3)) & 0x7);
 }
 
+// The dword in SharedConstants with the descriptor index of texture fetch constant `slot`
+// (kind 0 2D, 1 3D, 2 cube, 3 the sampler): s0-s15 at c0-c15, s16-s31 (vertex texture
+// samplers among them) at c30-c45, after the values the shader common header declares.
+static uint32_t SharedSlot(uint32_t kind, uint32_t slot)
+{
+    return slot < 16 ? kind * 16 + slot : 120 + kind * 16 + (slot - 16);
+}
+
 // A loop's iteration count: the shader's own int4 i{N} when it defines one, else the loop
 // constant the title set at run time (SHADER_CONSTANT_LOOP_N, count in bits 0-7), which the
 // shader common header provides as xenosLoopCount(N).
@@ -184,6 +192,13 @@ void ShaderRecompiler::printDstSwizzle01(uint32_t dstRegister, uint32_t dstSwizz
 
 void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t address)
 {
+    if (pullsVertices && !instr.isMiniFetch)
+    {
+        // Kept for the mini fetches that follow, whose source may be overwritten by then.
+        indent();
+        println("fetchIndex = int(floor(r{}.{}{}));", uint32_t(instr.srcRegister), SWIZZLES[instr.srcSwizzle], instr.isIndexRounded ? " + 0.5" : "");
+    }
+
     if (instr.isPredicated)
     {
         indent();
@@ -230,7 +245,10 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
         break;
     }
 
-    print("i{}{}", USAGE_VARIABLES[uint32_t(findResult->second.usage)], uint32_t(findResult->second.usageIndex));
+    if (pullsVertices)
+        print("xenosFetchVertex({}, fetchIndex)", uint32_t(findResult->second.usageIndex));
+    else
+        print("i{}{}", USAGE_VARIABLES[uint32_t(findResult->second.usage)], uint32_t(findResult->second.usageIndex));
 
     switch (findResult->second.usage)
     {
@@ -403,7 +421,7 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
         out += "float2(";
     printSrcRegister(componentCount);
     if (is1D)
-        out += denormalized ? ", 0.5 * getTexture2DDimensions(g_Texture2DDescriptorHeap[" + std::string(constNamePtr) + "_Texture2DDescriptorIndex]).y)" : ", 0.5)";
+        out += denormalized ? ", 0.5 * getTexture2DDimensions(g_Texture2DDescriptorHeap[" + std::string(constNamePtr) + "_Texture2DDescriptorIndex & 0x7FFFF]).y)" : ", 0.5)";
     if (denormalized)
         out += ")";
 
@@ -1267,11 +1285,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             for (size_t j = 0; j < std::size(TEXTURE_DIMENSIONS); j++)
             {
                 println("#define {}_Texture{}DescriptorIndex vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + {})",
-                    constantName, TEXTURE_DIMENSIONS[j], j * 64 + constantInfo->registerIndex * 4);
+                    constantName, TEXTURE_DIMENSIONS[j], SharedSlot(uint32_t(j), constantInfo->registerIndex) * 4);
             }
 
             println("#define {}_SamplerDescriptorIndex vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + {})",
-                constantName, std::size(TEXTURE_DIMENSIONS) * 64 + constantInfo->registerIndex * 4);
+                constantName, SharedSlot(uint32_t(std::size(TEXTURE_DIMENSIONS)), constantInfo->registerIndex) * 4);
 
             samplers.emplace(constantInfo->registerIndex, constantName);
             break;
@@ -1326,11 +1344,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             for (size_t j = 0; j < std::size(TEXTURE_DIMENSIONS); j++)
             {
                 println("\tuint {}_Texture{}DescriptorIndex : packoffset(c{}.{});",
-                    constantName, TEXTURE_DIMENSIONS[j], j * 4 + constantInfo->registerIndex / 4, SWIZZLES[constantInfo->registerIndex % 4]);
+                    constantName, TEXTURE_DIMENSIONS[j], SharedSlot(uint32_t(j), constantInfo->registerIndex) / 4, SWIZZLES[constantInfo->registerIndex % 4]);
             }
 
             println("\tuint {}_SamplerDescriptorIndex : packoffset(c{}.{});",
-                constantName, 4 * std::size(TEXTURE_DIMENSIONS) + constantInfo->registerIndex / 4, SWIZZLES[constantInfo->registerIndex % 4]);
+                constantName, SharedSlot(uint32_t(std::size(TEXTURE_DIMENSIONS)), constantInfo->registerIndex) / 4, SWIZZLES[constantInfo->registerIndex % 4]);
         }
     }
 
@@ -1405,6 +1423,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
             value = vertexShader->vertexElementsAndInterpolators[vertexShader->field18 + i];
 
+            if (pullsVertices)
+            {
+                vertexElements.emplace(uint32_t(vertexElement.address), vertexElement);
+                continue;
+            }
+
             const char* usageType = USAGE_TYPES[uint32_t(vertexElement.usage)];
 
         #ifdef UNLEASHED_RECOMP
@@ -1439,6 +1463,9 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             out += "\tin uint iInstanceId : SV_InstanceID,\n";
         }
     #endif
+
+        if (readsVertexIndex)
+            out += "\tin uint iVertexIndex : SV_VertexID,\n";
 
         out += "\tout float4 oPos : SV_Position";
 
@@ -1563,6 +1590,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             {
                 out += "float4((iPos.xy - 0.5) * float2(iFace ? 1.0 : -1.0, 1.0), 0.0, 0.0);\n";
             }
+            else if (!isPixelShader && readsVertexIndex && i == 0)
+            {
+                out += "xenosVertexInput(iVertexIndex);\n";
+            }
         #ifdef UNLEASHED_RECOMP
             else if (!isPixelShader && hasIndexCount && i == 0)
             {
@@ -1576,6 +1607,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         }
     }
 
+    if (pullsVertices)
+        out += "\tint fetchIndex = 0;\n";
     out += "\tint a0 = 0;\n";
     out += "\tint aL = 0;\n";
     // Loop nesting (up to 4 levels on Xenos): each level keeps its own iteration count and the
@@ -1734,7 +1767,17 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 address = cfInstr.condExec.address;
                 count = cfInstr.condExec.count;
                 sequence = cfInstr.condExec.sequence;
-                shouldReturn = (cfInstr.opcode == ControlFlowOpcode::CondExecEnd || cfInstr.opcode == ControlFlowOpcode::CondExecEnd);
+                shouldReturn = (cfInstr.opcode == ControlFlowOpcode::CondExecEnd || cfInstr.opcode == ControlFlowOpcode::CondExecPredCleanEnd);
+            #ifndef UNLEASHED_RECOMP
+                // The block (and, for the End forms, the end of the shader) runs only when the
+                // boolean register has the wanted value.
+                indent();
+                println("if ({}xenosBool({}))", cfInstr.condExec.condition ? "" : "!", uint32_t(cfInstr.condExec.boolAddress));
+                indent();
+                out += "{\n";
+                ++indentation;
+                shouldCloseCurlyBracket = true;
+            #endif
                 break;
 
             case ControlFlowOpcode::CondExecPred:
@@ -1820,11 +1863,17 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                     }
                     else
                     {
+                    #ifdef UNLEASHED_RECOMP
                         auto findResult = boolConstants.find(cfInstr.condJmp.boolAddress);
                         if (findResult != boolConstants.end())
                             println("if ((g_Booleans & {}) {}= 0)", findResult->second, cfInstr.condJmp.condition ^ simpleControlFlow ? "!" : "=");
                         else
                             println("if (b{} {}= 0)", uint32_t(cfInstr.condJmp.boolAddress), cfInstr.condJmp.condition ^ simpleControlFlow ? "!" : "=");
+                    #else
+                        // The title's own boolean registers (0-127 vertex, 128-255 pixel),
+                        // which the shader common header provides, like the loop constants.
+                        println("if ({}xenosBool({}))", cfInstr.condJmp.condition ^ simpleControlFlow ? "" : "!", uint32_t(cfInstr.condJmp.boolAddress));
+                    #endif
                     }
 
                     if (simpleControlFlow)

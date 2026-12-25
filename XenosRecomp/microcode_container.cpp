@@ -9,7 +9,7 @@
 
 namespace
 {
-    constexpr uint32_t kSamplerCount = 16;
+    constexpr uint32_t kSamplerCount = 32;
     constexpr uint32_t kInterpolatorCount = 16;
     constexpr uint32_t kUsageTexCoord = 5;
 
@@ -159,6 +159,45 @@ bool findMicrocodeVertexFetches(const uint32_t* microcode, uint32_t dwords, std:
             fetches.push_back(f);
         });
     return walked && !tooMany;
+}
+
+bool microcodeComputesFetchIndex(const uint32_t* microcode, uint32_t dwords)
+{
+    bool written = false, computed = false; // r0.x written so far, in instruction order
+    forEachExecSlot(microcode, dwords, [&](uint32_t, const uint32_t* code, bool isFetch)
+        {
+            union
+            {
+                VertexFetchInstruction vertexFetch;
+                TextureFetchInstruction textureFetch;
+                AluInstruction alu;
+                struct
+                {
+                    uint32_t code0;
+                    uint32_t code1;
+                    uint32_t code2;
+                };
+            };
+            code0 = code[0];
+            code1 = code[1];
+            code2 = code[2];
+            constexpr uint32_t kKeep = 7; // destination swizzle: lane not written
+            if (!isFetch)
+            {
+                if (!alu.exportData)
+                    written |= ((alu.vectorDest == 0 || alu.vectorDestRelative) && (alu.vectorWriteMask & 1) != 0) ||
+                               ((alu.scalarDest == 0 || alu.scalarDestRelative) && (alu.scalarWriteMask & 1) != 0);
+            }
+            else if (vertexFetch.opcode == FetchOpcode::VertexFetch)
+            {
+                if (!vertexFetch.isMiniFetch)
+                    computed |= written || vertexFetch.srcRegister != 0 || vertexFetch.srcRegisterAm || vertexFetch.srcSwizzle != 0;
+                written |= (vertexFetch.dstRegister == 0 || vertexFetch.dstRegisterAam) && (vertexFetch.dstSwizzle & 7) != kKeep;
+            }
+            else
+                written |= (textureFetch.dstRegister == 0 || textureFetch.dstRegisterAm) && (textureFetch.dstSwizzle & 7) != kKeep;
+        });
+    return computed;
 }
 
 bool findMicrocodeTextureFetches(const uint32_t* microcode, uint32_t dwords, std::vector<uint32_t>& fetchConstants)

@@ -5,7 +5,7 @@
 // The synthesised container has a fixed, generic interface:
 //   - float4 constants: one array "C" covering registers 0-255 of the shader's half of the
 //     ALU constant file;
-//   - samplers: s0-s15, one per texture fetch constant;
+//   - samplers: s0-s31, one per texture fetch constant;
 //   - vertex inputs: one TEXCOORDn element per vertex fetch instruction, in instruction order
 //     (at most 16);
 //   - interpolators: TEXCOORD0-15. A vertex shader exports interpolator n to TEXCOORDn; a
@@ -33,6 +33,11 @@ struct MicrocodeVertexFetch
 // Vertex fetch instructions of a vertex shader, in instruction order. microcode is in host
 // byte order. Returns false if the control flow could not be walked or there are more than 16.
 bool findMicrocodeVertexFetches(const uint32_t* microcode, uint32_t dwords, std::vector<MicrocodeVertexFetch>& fetches);
+
+// True if a vertex fetch of the shader takes its index from anywhere but the vertex index the
+// hardware puts in r0.x before the shader starts (instanced draws that divide the index
+// themselves): an input layout cannot supply those, the shader has to read the vertex data.
+bool microcodeComputesFetchIndex(const uint32_t* microcode, uint32_t dwords);
 
 // Texture fetch constants (0-31) that the shader's texture fetch instructions read, sorted and
 // without duplicates. microcode is in host byte order. Returns false if the control flow

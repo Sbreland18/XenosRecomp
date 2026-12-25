@@ -38,6 +38,9 @@ struct ShaderRecompiler : StringBuffer
     std::unordered_map<uint32_t, const char*> samplers;
     std::unordered_map<uint32_t, uint32_t> ifEndLabels;
     uint32_t specConstantsMask = 0;
+    // Vertex shaders (the shader common header provides xenosVertexInput and xenosFetchVertex):
+    bool readsVertexIndex = false; // r0 starts as xenosVertexInput(SV_VertexID)
+    bool pullsVertices = false;    // vertex fetches read the data by index, there are no inputs
     uint32_t pixelShaderConstantCount = 224; // float4 registers a pixel shader can address
 
 #ifdef UNLEASHED_RECOMP
