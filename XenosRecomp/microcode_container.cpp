@@ -130,7 +130,7 @@ bool findMicrocodeVertexFetches(const uint32_t* microcode, uint32_t dwords, std:
             for (const auto& f : fetches)
                 if (f.address == address)
                     return; // clause visited twice
-            if (fetches.size() == 16)
+            if (fetches.size() == 32)
             {
                 tooMany = true;
                 return;
@@ -348,7 +348,7 @@ bool buildMicrocodeShaderContainer(const uint32_t* microcode, uint32_t dwords, b
         put32(out, uint32_t(fetches.size()));                // vertexElementCount
         put32(out, 0);                                       // field20
         for (const auto& f : fetches)
-            put32(out, (f.address & 0xFFF) | (kUsageTexCoord << 12) | (f.usageIndex << 16));
+            put32(out, (f.address & 0xFFF) | (kUsageTexCoord << 12) | ((f.usageIndex & 15) << 16) | ((f.usageIndex >> 4) << 31));
         for (uint32_t i = 0; i < interpolators; i++)
             put32(out, interpolator(i));
     }

@@ -246,9 +246,9 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
     }
 
     if (pullsVertices)
-        print("xenosFetchVertex({}, fetchIndex)", uint32_t(findResult->second.usageIndex));
+        print("xenosFetchVertex({}, fetchIndex)", findResult->second.inputIndex());
     else
-        print("i{}{}", USAGE_VARIABLES[uint32_t(findResult->second.usage)], uint32_t(findResult->second.usageIndex));
+        print("i{}{}", USAGE_VARIABLES[uint32_t(findResult->second.usage)], findResult->second.inputIndex());
 
     switch (findResult->second.usage)
     {
@@ -259,7 +259,7 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
         break;
 
     case DeclUsage::TexCoord:
-        print(", {})", uint32_t(findResult->second.usageIndex));
+        print(", {})", findResult->second.inputIndex());
         break;
     }
 
@@ -1443,7 +1443,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
             for (auto& usageLocation : USAGE_LOCATIONS)
             {
-                if (usageLocation.usage == vertexElement.usage && usageLocation.usageIndex == vertexElement.usageIndex)
+                if (usageLocation.usage == vertexElement.usage && usageLocation.usageIndex == vertexElement.inputIndex())
                 {
                     print("[[vk::location({})]] ", usageLocation.location);
                     break;
@@ -1451,7 +1451,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             }
 
             println("in {0} i{1}{2} : {3}{2},", usageType, USAGE_VARIABLES[uint32_t(vertexElement.usage)],
-                uint32_t(vertexElement.usageIndex), USAGE_SEMANTICS[uint32_t(vertexElement.usage)]);
+                vertexElement.inputIndex(), USAGE_SEMANTICS[uint32_t(vertexElement.usage)]);
 
             vertexElements.emplace(uint32_t(vertexElement.address), vertexElement);
         }
@@ -1467,7 +1467,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         if (readsVertexIndex)
             out += "\tin uint iVertexIndex : SV_VertexID,\n";
 
-        out += "\tout float4 oPos : SV_Position";
+        out += "\tprecise out float4 oPos : SV_Position";
 
         for (auto& [usage, usageIndex] : INTERPOLATORS)
             print(",\n\tout float4 o{0}{1} : {2}{1}", USAGE_VARIABLES[uint32_t(usage)], usageIndex, USAGE_SEMANTICS[uint32_t(usage)]);

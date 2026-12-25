@@ -59,6 +59,10 @@ struct VertexElement
     uint32_t address : 12;
     DeclUsage usage : 4;
     uint32_t usageIndex : 4;
+    uint32_t : 11;
+    uint32_t usageIndexHigh : 1; // containers built from microcode only: inputs 16 to 31
+
+    uint32_t inputIndex() const { return usageIndex | (usageIndexHigh << 4); }
 };
 
 struct Interpolator
